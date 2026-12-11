@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>双人素材工作室</title><meta name="color-scheme" content="light">
-  <link rel="stylesheet" href="./styles.css"><link rel="stylesheet" href="./draft-box.css?v=20261204"><script type="module" src="./app.js?v=c6c479a902e7"></script>
+  <link rel="stylesheet" href="./styles.css?v=20261211"><link rel="stylesheet" href="./draft-box.css?v=20261204"><script type="module" src="./app.js?v=117ec8689eb0"></script>
 </head>
 <body>
   <main>
@@ -39,7 +39,7 @@
         <div id="panel-assets" class="tab-panel" hidden>
           <div class="section-label"><span>01</span><h2>你的贴纸素材盒</h2></div>
           <button id="upload-assets" class="primary">＋ 上传图片素材</button><p class="note">可多选 JPG、PNG、WebP。抠图后保留原图，生成一份可重复使用的透明贴纸。</p>
-          <div id="cutout-status" class="processing" hidden><span></span><button id="cancel-cutout">取消处理</button></div><div id="assets" class="asset-grid"></div>
+          <div id="assets" class="asset-grid"></div>
         </div>
       </section>
     </div>
@@ -64,6 +64,7 @@
     <p id="draft-empty" class="draft-empty">还没有草稿。关闭后点击「保存到草稿箱」，保存第一套配置。</p>
     <div id="draft-list" aria-label="草稿列表"></div>
   </dialog>
+  <div id="cutout-status" role="status" aria-live="polite" hidden><div><span></span><p id="cutout-first-notice" hidden>首次抠图需下载约 40 MB 资源，后续优先使用浏览器缓存。</p></div><button id="cancel-cutout" type="button">取消处理</button></div>
   <div id="toast" role="status" hidden></div><div id="fatal" hidden role="alert"></div>
 </body>
 </html>

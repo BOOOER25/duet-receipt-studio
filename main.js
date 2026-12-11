@@ -5,10 +5,13 @@ import {openStore,restoreDraft} from './storage.js';
 import {createDraftBox} from './draft-box.js';
 import {createRenderer} from './draw.js';
 import {record,recordingType} from './recorder.js';
+import {createCutoutNotice} from './cutout-notice.js';
+import {updateOrder} from './order-edit.js';
 
 const $=s=>document.querySelector(s);
 const assets=new Map(),bitmaps=new Map(),urls=new Map(),builtins=new Map();
 const renderer=createRenderer(bitmaps,builtins);
+const showCutoutDownloadNotice=createCutoutNotice(()=>localStorage,project.id+':cutout-download-notice-v1');
 let state=example(project.variant),store,time=state.duration,playing=false,start=0,frame;
 let side=0,pendingImage,saveTimer,toastTimer,recordController,cutoutBusy=false,videoUrl,revision=0,saveQueue=Promise.resolve();
 let draftBox;
@@ -27,13 +30,32 @@ function node(tag,attrs={},text) {
 }
 function field(label,value,change,attrs={}) {
   const wrap=node('label',{},label),input=node('input',attrs);input.value=value;
-  input.addEventListener('change',()=>change(input.value));wrap.append(input);return wrap;
+  let lastValue=input.value;
+  input.addEventListener('change',()=>{
+    if(change(input.value)===false)input.value=lastValue;
+    else lastValue=input.value;
+  });wrap.append(input);return wrap;
 }
 function assetOptions(value,change) {
   const label=node('label',{},'图片素材'),select=node('select');
+  select.dataset.assetSelect='';
+  syncAssetOptions(select,value);
+  select.addEventListener('change',()=>change(select.value));label.append(select);return label;
+}
+function syncAssetOptions(select,value) {
+  select.replaceChildren();
   select.append(node('option',{value:''},'暂不选择'));
   for(const a of assets.values())if(a.kind==='image')select.append(node('option',{value:a.id},a.name));
-  select.value=value;select.addEventListener('change',()=>change(select.value));label.append(select);return label;
+  select.value=value;
+}
+function syncOrderAssets() {
+  for(const card of $('#orders').children){
+    const item=state.items.find(item=>item.id===card.dataset.id);if(!item)continue;
+    const image=card.querySelector('.order-thumb');
+    image.alt=item.name;
+    if(url(item.asset))image.src=url(item.asset);else image.removeAttribute('src');
+    syncAssetOptions(card.querySelector('[data-asset-select]'),item.asset);
+  }
 }
 function url(id) {
   if(!assets.has(id))return '';
@@ -71,6 +93,10 @@ function edit(change,{refresh=false,end=false}={}) {
   try {change();validate(state);changed({end});if(refresh)sync();}
   catch(e){state=previous;toast(e.message);sync();render();}
 }
+function editOrder(id,key,value) {
+  try{updateOrder(state,id,key,value);changed();return true;}
+  catch(e){toast(e.message);return false;}
+}
 function syncScene() {
   for(const key of ['unit','duration','theme'])$('#'+key).value=state[key];
   $('#music-status').textContent=assets.has(state.music)?`已添加：${assets.get(state.music).name}`:'未添加背景音乐，导出为无声视频。';
@@ -89,22 +115,25 @@ function syncOrders() {
     top.append(node('span',{},`ORDER ${String(i+1).padStart(2,'0')}`),node('button',{onClick:()=>edit(()=>{state.items=state.items.filter(x=>x.id!==item.id);},{refresh:true})},'移除'));
     const body=node('div',{class:'order-body'}),image=node('img',{class:'order-thumb',alt:item.name});
     if(url(item.asset))image.src=url(item.asset);
-    const info=node('div');info.append(field('商品名称',item.name,v=>edit(()=>item.name=v),{maxlength:20}),
-      field(`本笔${state.unit==='元'?'消费金额':state.unit}`,item.amount,v=>edit(()=>item.amount=v),{inputmode:'decimal',maxlength:9}));
+    const info=node('div');info.append(field('商品名称',item.name,v=>editOrder(item.id,'name',v),{maxlength:20}),
+      field(`本笔${state.unit==='元'?'消费金额':state.unit}`,item.amount,v=>editOrder(item.id,'amount',v),{inputmode:'decimal',maxlength:9}));
     body.append(image,info);
     const grid=node('div',{class:'field-grid'});
     grid.append(
-      field('消费日期',item.date,v=>edit(()=>item.date=v,{refresh:true}),{type:'date',required:true}),
-      field('消费时间',item.clock,v=>edit(()=>item.clock=v,{refresh:true}),{type:'time'}),
+      field('消费日期',item.date,v=>editOrder(item.id,'date',v),{type:'date',required:true}),
+      field('消费时间',item.clock,v=>editOrder(item.id,'clock',v),{type:'time'}),
     );
-    const select=assetOptions(item.asset,v=>edit(()=>item.asset=v,{refresh:true}));
+    const select=assetOptions(item.asset,v=>{
+      editOrder(item.id,'asset',v);
+      if(url(item.asset))image.src=url(item.asset);else image.removeAttribute('src');
+    });
     const actions=node('div',{class:'order-actions'});
     actions.append(
       node('button',{onClick:()=>pickImage(id=>{const current=state.items.find(x=>x.id===item.id);if(current)current.asset=id;})},'上传图片'),
       node('button',{onClick:()=>processCutout(item.asset,item.id)},'抠图成贴纸'),
       node('button',{onClick:()=>{const image=assets.get(item.asset);if(image)saveFile(image.blob,'贴纸-'+image.name.replace(/\.[^.]*$/,'')+'.png');else toast('请先选择图片');}},'保存素材'),
     );
-    card.append(top,body,grid,select,field('图片大小',item.scale,v=>edit(()=>item.scale=Number(v)),{type:'range',min:.6,max:1.4,step:.05}),actions);
+    card.append(top,body,grid,select,field('图片大小',item.scale,v=>editOrder(item.id,'scale',Number(v)),{type:'range',min:.6,max:1.4,step:.05}),actions);
     return card;
   }));
   if(!list.length)$('#orders').append(node('p',{class:'note'},'还没有明细。添加一笔，开始这段故事。'));
@@ -124,7 +153,7 @@ function syncAssets() {
     return card;
   }));
 }
-function sync(){syncScene();syncOrders();syncAssets();}
+function sync({orders=true}={}){syncScene();orders?syncOrders():syncOrderAssets();syncAssets();}
 function pickImage(apply) {
   if(recordController)return;
   pendingImage=apply;$('#image-picker').value='';$('#image-picker').click();
@@ -133,20 +162,22 @@ async function processCutout(id,itemId) {
   if(cutoutBusy)return toast('请先等待当前抠图完成');
   const source=assets.get(id);if(!source||source.kind!=='image')return toast('请先选择一张图片');
   cutoutBusy=true;$('#cutout-status').hidden=false;
+  $('#cutout-first-notice').hidden=!showCutoutDownloadNotice();
   const message=m=>$('#cutout-status span').textContent=m;
   message('准备抠图…');
-  // Open the asset panel so progress and cancellation are always reachable.
-  selectTab('assets');
   try {
     const blob=await cutout(source.blob,message);
     const a={id:crypto.randomUUID(),name:source.name.replace(/\.[^.]*$/,'')+'-抠图.png',kind:'image',blob};
     await addAsset(a);
     const item=state.items.find(x=>x.id===itemId);if(item)item.asset=a.id;
-    changed();sync();toast('抠图完成，透明贴纸已加入素材库');
+    changed();sync({orders:false});toast(item?'抠图完成，已更新当前明细并加入素材库':'抠图完成，已加入素材库');
   }catch(e){toast(e.message);}
   finally{cutoutBusy=false;$('#cutout-status').hidden=true;}
 }
 function selectTab(name) {
+  // Resort only when the user explicitly returns to details. Replacing the
+  // active date/time input on every change dismisses mobile pickers and jumps.
+  if(name==='orders')syncOrders();
   document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===name)));
   for(const key of ['scene','orders','assets'])$('#panel-'+key).hidden=key!==name;
 }
@@ -249,7 +280,7 @@ $('#add-item').addEventListener('click',()=>edit(()=>{
 },{refresh:true,end:true}));
 $('#image-picker').addEventListener('change',async e=>{
   const file=e.target.files[0],apply=pendingImage;if(!file||!apply)return;
-  try{const id=await addAsset(await imageAsset(file));apply(id);changed();sync();toast('图片已加入素材库');}catch(e){toast(e.message);}
+  try{const id=await addAsset(await imageAsset(file));apply(id);changed();sync({orders:false});toast('图片已加入素材库');}catch(e){toast(e.message);}
 });
 $('#upload-bg').addEventListener('click',()=>pickImage(id=>state.background=id));
 $('#clear-bg').addEventListener('click',()=>edit(()=>state.background=''));
@@ -257,7 +288,7 @@ $('#upload-assets').addEventListener('click',()=>$('#assets-picker').click());
 $('#assets-picker').addEventListener('change',async e=>{
   const files=[...e.target.files];let loaded=0;
   for(const file of files){try{await addAsset(await imageAsset(file));loaded++;}catch(e){toast(e.message);break;}}
-  e.target.value='';if(loaded){changed();sync();toast(`已添加 ${loaded} 张素材`);}
+  e.target.value='';if(loaded){changed();sync({orders:false});toast(`已添加 ${loaded} 张素材`);}
 });
 $('#cancel-cutout').addEventListener('click',cancelCutout);
 $('#upload-music').addEventListener('click',()=>$('#music-picker').click());

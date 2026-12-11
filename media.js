@@ -33,7 +33,7 @@ export function cancelCutout() {
 export async function cutout(blob, progress) {
   if (active) throw new Error('另一张图片正在抠图，请稍候');
   if (!worker) {
-    worker = new Worker(new URL('./cutout-worker.js', import.meta.url), {type:'module'});
+    worker = new Worker(new URL('./cutout-worker.js?v=20261211', import.meta.url), {type:'module'});
     worker.onmessage=({data})=>{
       if(!active||data.id!==active.id)return;
       if(data.type==='progress')return active.progress(data.message);
